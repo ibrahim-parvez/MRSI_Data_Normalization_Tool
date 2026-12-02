@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for the standalone MRSI DNT installer.
+"""PyInstaller spec for MRSI DNT Setup, the standalone installer.
 
 Build it with ``python packaging/build.py installer``. This is the small
-app end users download first; it fetches a release from GitHub and unpacks
-the tool itself. Single file on both platforms, since there is no in-place
-updater to worry about.
+app end users download first; it checks the computer, fetches a release
+from GitHub and installs it (src/utils/installer/). Single file on both
+platforms, since nothing ever updates it in place.
 """
 
 import sys
@@ -12,14 +12,10 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(SPECPATH).parent
 
-# Shown in Finder's Get Info. src/version.py is the single source; the
-# release workflow stamps it before building.
-import re
-APP_VERSION = re.search(
-    r'^__version__ = "([^"]+)"',
-    (PROJECT_ROOT / "src" / "version.py").read_text(encoding="utf-8"),
-    re.MULTILINE,
-).group(1)
+# Setup has no version of its own: it is republished only when it changes
+# (installer.yml), and always installs whichever app version the user picks.
+sys.path.insert(0, SPECPATH)
+from specutil import min_macos
 ASSETS = PROJECT_ROOT / "assets" / "images"
 
 IS_MACOS = sys.platform == "darwin"
@@ -38,7 +34,8 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Setup never touches the data stack; keep it out so the download stays small.
+    excludes=["pandas", "numpy", "matplotlib", "xlwings", "openpyxl", "tkinter"],
     noarchive=False,
     optimize=0,
 )
@@ -70,10 +67,11 @@ exe = EXE(
 )
 
 if IS_MACOS:
-    # The installer unpacks the tool into a folder the user picks, and offers
-    # ~/Desktop by default. Desktop, Documents and Downloads are all behind
-    # TCC, and macOS only prompts for them if the bundle says why it wants in
-    # - without these strings the write is refused and the install half-fails.
+    # Setup installs into /Applications by default, but the user may pick any
+    # folder, and it removes copies older installers left on the Desktop.
+    # Desktop, Documents and Downloads are all behind TCC, and macOS only
+    # prompts for them if the bundle says why it wants in - without these
+    # strings the write is refused and the install half-fails.
     info_plist = {
         "NSDesktopFolderUsageDescription": (
             "The installer needs access to install the MRSI Data Normalization "
@@ -88,6 +86,8 @@ if IS_MACOS:
             "Tool into the folder you choose in Downloads."
         ),
         "NSHighResolutionCapable": True,
+        "LSMinimumSystemVersion": min_macos(),
+        "CFBundleDisplayName": "MRSI DNT Setup",
     }
 
     app = BUNDLE(
@@ -95,6 +95,5 @@ if IS_MACOS:
         name=f"{APP_NAME}.app",
         icon=icon,
         bundle_identifier=BUNDLE_ID,
-        version=APP_VERSION,
         info_plist=info_plist,
     )

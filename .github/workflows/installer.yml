@@ -1,0 +1,104 @@
+# Builds Setup (the installer) and publishes it as the "Installer" release.
+#
+# Setup has no version of its own: it always installs whatever app versions
+# are published, so it only needs publishing again when Setup itself changes.
+# App releases (release.yml) do not touch it.
+#
+# Setup lives in its own release, never in the versioned ones: apps up to
+# v2.1.1 update by taking the first .exe/.zip in the latest release, so an
+# installer there could be swapped in as the app. The fixed tag also gives
+# Setup a download link that never changes:
+#   .../releases/download/Installer/MRSI_DNT_Installer.exe
+#   .../releases/download/Installer/MRSI_DNT_Installer.app.zip
+#
+# To run: GitHub -> Actions -> Publish Setup -> Run workflow.
+# Nothing is replaced unless Setup builds, starts, and really installs and
+# uninstalls the latest release on both platforms.
+
+name: Publish Setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Shares the release lock so it never races release.yml for the same assets.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Setup (${{ matrix.os }})
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Test installing and uninstalling the latest release
+        run: python packaging/release.py installer-test
+
+      - name: Build Setup
+        run: python packaging/build.py installer
+
+      - name: Check the built Setup starts
+        run: python packaging/release.py smoke --installer
+
+      - name: Package for release
+        run: python packaging/release.py package installer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-${{ runner.os }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Refresh the Installer release
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: setup-*
+          path: assets
+          merge-multiple: true
+
+      - name: Replace the Installer release
+        run: |
+          python3 packaging/release.py installer-notes > installer-notes.md
+          # Start clean each time: the old release and its tag go, and the new
+          # tag points at the commit this Setup was built from.
+          if gh release view Installer > /dev/null 2>&1; then
+            gh release delete Installer --cleanup-tag --yes
+          fi
+          git push origin :refs/tags/Installer 2> /dev/null || true
+          gh release create Installer \
+            "assets/MRSI_DNT_Installer.exe" \
+            "assets/MRSI_DNT_Installer.app.zip" \
+            --target "${{ github.sha }}" \
+            --title "Setup - MRSI Data Normalization Tool" \
+            --notes-file installer-notes.md \
+            --latest=false
+          echo "Published Setup from ${{ github.sha }}." >> "$GITHUB_STEP_SUMMARY"

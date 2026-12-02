@@ -142,8 +142,13 @@ Processing writes into a workbook, so the tool takes that seriously:
 
 ### For end users
 
-1. Download the installer for your computer from the [Installer release](https://github.com/ibrahim-parvez/MRSI_Data_Normalization_Tool/releases/tag/Installer): `MRSI_DNT_Installer.exe` on Windows, `MRSI_DNT_Installer.app.zip` on a Mac.
-2. Open it, pick a version (the newest is selected) and a folder, and press **Download and Install**. No Python needed.
+1. Download Setup for your computer from the [Installer release](https://github.com/ibrahim-parvez/MRSI_Data_Normalization_Tool/releases/tag/Installer): `MRSI_DNT_Installer.exe` on Windows, `MRSI_DNT_Installer.app.zip` on a Mac.
+2. Open it. Setup checks the computer can run the tool, then lets you pick a version (the newest is selected) and where to put it. No Python needed.
+   - **Windows** — installs for your account only (no administrator password), into `%LOCALAPPDATA%\Programs`, with a Start menu entry, an optional Desktop shortcut, and an entry in **Settings → Apps** to uninstall it.
+   - **macOS** — installs into **Applications**.
+3. Run Setup again at any time to update, switch to an older version, or uninstall. Copies on the Desktop from the old installer are found and can be removed.
+
+**Requirements:** Windows 10 (version 1809) or 11, 64-bit — or a Mac with Apple Silicon (M1 or newer) on macOS 14.4 or later. Setup checks these for you.
 
 **Updates are automatic.** Each time the app starts it checks for a newer release. If there is one, it shows what changed and offers **Update Now**: the new version is downloaded, checked against the release's checksum, swapped in, and the app reopens. You can also check at any time from **≡ → Check for Updates**. If an update can't be installed (for example, the app sits in a folder you can't write to), your current version is left exactly as it was.
 
@@ -178,20 +183,32 @@ Running from source skips the update check; updates only apply to the installed 
 
 Releases are built by **GitHub Actions** on real Windows and macOS machines, so there's no need for a Windows VM or a local PyInstaller run.
 
-1. Commit and push your changes to `main`. The **Checks** workflow starts the app on Windows and macOS within a few minutes; a green tick on the commit means it's safe to release.
+1. Commit and push your changes to `main`. The **Checks** workflow starts the app and Setup on Windows and macOS, and has Setup really install and uninstall the latest release; a green tick on the commit means it's safe to release.
 2. On GitHub, open **Actions → Release → Run workflow**.
 3. Choose the bump — **patch** for fixes (2.1.1 → 2.1.2), **minor** for new features (2.1.1 → 2.2.0), **major** for big changes (2.1.1 → 3.0.0).
 4. Type what changed, separating items with semicolons: `Fixed Carrara slope matching; Repeated samples get their own groups`. This becomes the bullet list users see in the update prompt.
 5. Press **Run workflow**. In about 15 minutes:
-   - the app and installer are built on Windows and macOS, and each built app is launched to check it starts;
-   - only if both platforms pass: `src/version.py` is bumped and committed, the commit is tagged `vX.Y.Z`, and the release is published with the app for each platform;
-   - the **Installer** release gets fresh installers.
+   - the app is built on Windows and macOS, and each build is launched to check it starts;
+   - only if both platforms pass: `src/version.py` is bumped and committed, the commit is tagged `vX.Y.Z`, and the release is published with the app for each platform.
 
 Every installed copy then sees the new version on its next launch. If any step fails, nothing is tagged or published — open the failed run in the Actions tab to see why, fix it, and run the workflow again.
 
 Pull your `main` branch afterwards (`git pull`) to pick up the version-bump commit.
 
 > The release files are named `MRSI.Data.Normalization.Tool.exe` and `MRSI.Data.Normalization.Tool.app.zip`. Installed apps look for exactly these names, so don't rename them.
+
+### Publishing Setup
+
+Setup has no version number. It always lists and installs whatever app versions are published, so app releases don't touch it. It only needs publishing again when Setup's own code (`src/utils/installer/`) changes: run **Actions → Publish Setup → Run workflow**.
+
+That run builds Setup on Windows and macOS and checks it starts. It also has Setup really install and uninstall the latest release. Only then does it replace the `Installer` release: the old release and tag are deleted, and a fresh one is created from the current commit. The download links never change:
+
+- `https://github.com/ibrahim-parvez/MRSI_Data_Normalization_Tool/releases/download/Installer/MRSI_DNT_Installer.exe`
+- `https://github.com/ibrahim-parvez/MRSI_Data_Normalization_Tool/releases/download/Installer/MRSI_DNT_Installer.app.zip`
+
+Setup is never attached to the versioned releases. Apps up to v2.1.1 update by taking the *first* `.exe`/`.zip` in the latest release, so an installer there could be installed as the app.
+
+**Minimum macOS.** `MIN_MACOS` in `src/utils/installer/system_check.py` is what Setup checks, and what Finder enforces through the app's `LSMinimumSystemVersion`. When packaging, the release reads the minimum macOS out of every binary in the built `.app`. If a dependency upgrade raises it past `MIN_MACOS`, the release fails, so a build that won't open on supported Macs never ships.
 
 ---
 
@@ -202,9 +219,11 @@ Only needed to test a build by hand; releases are built by GitHub Actions.
 ```bash
 pip install -r requirements-build.txt  # requirements.txt + PyInstaller
 
-python packaging/build.py all          # app and installer -> dist/
+python packaging/build.py all          # app and Setup -> dist/ (or: app | installer)
 python packaging/release.py smoke      # launch the built app, check it starts
-python packaging/release.py package    # release-named files -> dist/release/
+python packaging/release.py smoke --installer   # same for Setup
+python packaging/release.py installer-test      # install + uninstall the latest release (temp folder)
+python packaging/release.py package all         # release-named files -> dist/release/ (or: app | installer)
 python packaging/build.py clean        # remove build/, dist/ and __pycache__
 ```
 
@@ -218,14 +237,16 @@ The spec picks the right shape for the host platform: a single self-contained `.
 
 ```
 .github/workflows/
-├── checks.yml                     On every push: compile + start the app on Windows and macOS
-└── release.yml                    Run by hand: build, test, version, tag and publish a release
+├── checks.yml                     On every push: compile, start the app and Setup, test a real install
+├── release.yml                    Run by hand: build, test, version, tag and publish a release
+└── installer.yml                  Run by hand: build, test and publish Setup (the Installer release)
 assets/images/                     Logos and platform icons (single source of truth)
 packaging/
 ├── build.py                       Build/clean entry point
 ├── release.py                     Release steps: next version, stamp, smoke test, package, notes
 ├── app.spec                       PyInstaller spec for the tool
-├── installer.spec                 PyInstaller spec for the installer
+├── installer.spec                 PyInstaller spec for Setup
+├── specutil.py                    Shared by the specs: version, minimum macOS, Windows version info
 └── entitlements.plist             macOS codesigning entitlements
 tools/
 ├── generate_password_hash.py      Regenerate the Advanced Settings credentials
@@ -256,7 +277,11 @@ src/
     ├── common_utils.py            Atomic saves, embedded settings comments
     ├── calculators/               Isotope fractionation maths
     ├── updater.py                 Release check, verified download, self-update
-    └── installer/                 Standalone installer app
+    └── installer/                 Setup, the standalone installer
+        ├── installer.py           Entry point
+        ├── ui.py                  The four-step wizard (Welcome, Options, Install, Finish)
+        ├── core.py                Releases, download, install, uninstall, Windows integration (no Qt)
+        └── system_check.py        OS, processor, memory, disk and Excel checks; MIN_MACOS
 ```
 
 ---

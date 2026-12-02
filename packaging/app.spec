@@ -16,14 +16,12 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(SPECPATH).parent
 
-# Shown in Finder's Get Info. src/version.py is the single source; the
-# release workflow stamps it before building.
-import re
-APP_VERSION = re.search(
-    r'^__version__ = "([^"]+)"',
-    (PROJECT_ROOT / "src" / "version.py").read_text(encoding="utf-8"),
-    re.MULTILINE,
-).group(1)
+sys.path.insert(0, SPECPATH)
+from specutil import app_version, min_macos, windows_version_info
+
+# Shown in Finder's Get Info and Explorer's Properties, and read by Setup to
+# tell which version is installed. src/version.py is the single source.
+APP_VERSION = app_version()
 ASSETS = PROJECT_ROOT / "assets" / "images"
 
 IS_WINDOWS = sys.platform == "win32"
@@ -91,6 +89,7 @@ if IS_WINDOWS:
         codesign_identity=None,
         entitlements_file=None,
         icon=icon,
+        version=windows_version_info(APP_NAME, APP_NAME, APP_VERSION),
     )
 else:
     # One directory, then wrapped in a .app bundle.
@@ -159,6 +158,9 @@ else:
             "drives and mounted shares."
         ),
         "NSHighResolutionCapable": True,
+        # Lets Finder say plainly that the Mac is too old, instead of the app
+        # failing to start. release.py checks the bundled libraries agree.
+        "LSMinimumSystemVersion": min_macos(),
     }
 
     app = BUNDLE(

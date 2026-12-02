@@ -48,6 +48,23 @@ def _configure_windows_taskbar() -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
 
 
+def _refresh_windows_registration() -> None:
+    """Keep the version shown in Settings > Apps current after a self-update.
+
+    Setup registers the app there with the version it installed; the in-app
+    updater later swaps in newer .exe files without Setup's involvement.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    try:
+        from utils.installer.core import refresh_registered_version
+        from version import __version__
+
+        refresh_registered_version(__version__, sys.executable)
+    except Exception:
+        pass
+
+
 def _close_bootloader_splash() -> None:
     """Dismiss the PyInstaller splash image used by the Windows one-file build.
 
@@ -200,6 +217,7 @@ def main() -> None:
 
     app = QApplication(sys.argv)
     app.setWindowIcon(app_icon())
+    _refresh_windows_registration()
 
     splash = StartupSplashScreen()
     splash.show()

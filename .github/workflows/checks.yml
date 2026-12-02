@@ -1,7 +1,8 @@
 # Quick safety net on every push: on both Windows and macOS, install the
-# dependencies, make sure every file compiles, and start the app (offscreen)
-# to confirm it opens its main window. Nothing is built or released here;
-# see release.yml for that.
+# dependencies, make sure every file compiles, start the app and Setup
+# (offscreen) to confirm each opens its window, and have Setup really install
+# and uninstall the latest release. Nothing is built or released here; see
+# release.yml for that.
 
 name: Checks
 
@@ -46,3 +47,12 @@ jobs:
 
       - name: Start the app
         run: python packaging/release.py smoke --source
+
+      - name: Start Setup
+        run: python packaging/release.py smoke --installer --source
+
+      # Downloads the latest release and installs it into a temporary folder;
+      # on Windows this also covers shortcuts, Settings > Apps, and both
+      # uninstall paths. The runner is thrown away afterwards.
+      - name: Install and uninstall the latest release
+        run: python packaging/release.py installer-test

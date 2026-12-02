@@ -1,6 +1,11 @@
-# Builds the app and installer on real Windows and macOS machines, checks
-# that each built app starts, and publishes a GitHub release. Installed apps
-# see the new release on their next launch and offer to update.
+# Builds the app on real Windows and macOS machines, checks that each build
+# starts, and publishes a GitHub release. Installed apps see the new release
+# on their next launch and offer to update, and Setup offers it to new users
+# straight away.
+#
+# Setup (the installer) is not part of this: it has no version of its own and
+# always installs whatever is published, so it is only rebuilt when Setup
+# itself changes - see installer.yml.
 #
 # To release: GitHub -> Actions -> Release -> Run workflow, pick patch /
 # minor / major, type what changed, and press Run. Nothing is tagged or
@@ -74,14 +79,14 @@ jobs:
       - name: Stamp the version
         run: python packaging/release.py set ${{ needs.version.outputs.version }}
 
-      - name: Build app and installer
-        run: python packaging/build.py all
+      - name: Build the app
+        run: python packaging/build.py app
 
       - name: Check the built app starts
         run: python packaging/release.py smoke
 
       - name: Package for release
-        run: python packaging/release.py package
+        run: python packaging/release.py package app
 
       - uses: actions/upload-artifact@v4
         with:
@@ -132,16 +137,4 @@ jobs:
             --title "Release v$VERSION - MRSI Data Normalization Tool" \
             --notes-file notes.md \
             --latest
-
-      - name: Refresh the Installer release
-        run: |
-          if ! gh release view Installer > /dev/null 2>&1; then
-            gh release create Installer --title "Installer - MRSI Data Normalization Tool" \
-              --notes "Download the installer for your computer below. It always installs the newest version." \
-              --latest=false
-          fi
-          gh release upload Installer \
-            "assets/MRSI_DNT_Installer.exe" \
-            "assets/MRSI_DNT_Installer.app.zip" \
-            --clobber
-          echo "Published v$VERSION and refreshed the Installer release." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published v$VERSION." >> "$GITHUB_STEP_SUMMARY"
